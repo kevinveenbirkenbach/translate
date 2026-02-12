@@ -8,6 +8,7 @@
   * supports **provider plugins** (Argos/LibreTranslate, ChatGPT, Ollama, others)
   * supports **manual overrides** with highest priority
   * enables **fine-grained targeting and exclusion** via regex filters (domain + selector)
+  * supports **manual URL rewrites** for links and embeds (anchors + iframes)
 * UX requirements:
 
   * A **bottom-right translation icon** injected into every page where the script is embedded.
@@ -49,6 +50,15 @@
 * Versioning:
 
   * Track changes via **hash/version of original text** and mark stale translations.
+* URL rewriting (manual-only):
+
+  * URL rewrites are **never generated automatically** by any provider.
+  * URL rewrites are **always manual** and always win when configured.
+  * URL rewrites must support **full absolute URLs** and **relative URLs**.
+  * URL rewrites apply at least to:
+
+    * `<a href="...">`
+    * `<iframe src="...">`
 
 ---
 
@@ -68,6 +78,11 @@
   * batch size limits
   * request throttling / debouncing
   * caching approach (browser + Redis + DB)
+* [ ] Define URL rewrite model (manual-only):
+
+  * which attributes are eligible (`href`, `src`)
+  * how rewrite rules are matched (domain regex + selector regex + URL regex)
+  * whether rewrites can be language-specific (recommended) or global
 
 Deliverables:
 
@@ -75,6 +90,7 @@ Deliverables:
 * [ ] Initial DB schema draft
 * [ ] Provider interface spec
 * [ ] UX spec for widget + typing animation
+* [ ] URL rewrite spec (manual-only)
 
 ---
 
@@ -128,11 +144,16 @@ Deliverables:
   * translations (by language, provider, version)
   * rulesets (include/exclude/specialize)
   * approvals/review status
+  * URL rewrite rules (manual-only)
 * [ ] Add Redis caching layer design:
 
   * cache key strategy includes domain + lang + unit hash + rule scope
   * TTL policy
   * invalidation triggers (manual edit, rule change, provider rerun)
+* [ ] Add Redis caching for URL rewrite resolution (optional):
+
+  * cache key includes domain + language (if applicable) + original URL + rule scope
+  * invalidation triggers (manual rewrite rule changes)
 
 ### Versioning and staleness
 
@@ -147,7 +168,7 @@ Deliverables:
 * [ ] Support per-domain (and per rule scope) auto-approval settings:
 
   * auto-approve base-provider output?
-  * auto-approve high-quality output?
+  * auto-approve high-quality provider output?
   * never auto-approve, always manual?
 
 Deliverables:
@@ -217,6 +238,25 @@ Deliverables:
   * specialized rules should override general
   * manual overrides always win regardless of rule origin
 
+### URL rewrite rules (manual-only)
+
+* [ ] Implement manual-only URL rewrite rule entities:
+
+  * domain regex
+  * selector regex
+  * URL match (exact or regex)
+  * replacement URL (full absolute or relative)
+  * optional language scope (BCP 47)
+  * allowed targets:
+
+    * `a[href]`
+    * `iframe[src]`
+* [ ] Implement URL rewrite evaluation precedence:
+
+  * blacklist rules must be able to prevent URL rewrites as well (optional but recommended)
+  * most specific rule wins (selector + URL match specificity)
+  * manual URL rewrites override any other behavior and do not involve providers
+
 ### UI for configuration
 
 * [ ] UI to create and test rules:
@@ -225,12 +265,18 @@ Deliverables:
   * preview whether it matches
   * show which rule would apply
 * [ ] UI to manage blacklist with clear warnings
+* [ ] UI to manage URL rewrite rules:
+
+  * create/edit/delete rules
+  * test tool: original URL → rewritten URL
+  * warnings for external redirects and mixed-origin behavior
 
 Deliverables:
 
 * [ ] Rule evaluation engine
 * [ ] Rule management UI
 * [ ] “Test against URL + selector” tool
+* [ ] URL rewrite UI + test tool (manual-only)
 
 ---
 
@@ -245,6 +291,7 @@ Deliverables:
   * observes mutations (new content)
   * batches extracted units and calls API
   * replaces text with typing animation
+  * applies manual-only URL rewrite rules for `a[href]` and `iframe[src]`
 
 ### DOM scanning strategy
 
@@ -293,11 +340,27 @@ Deliverables:
   * avoid layout thrash and jank
   * accessibility: respect reduced motion preferences
 
+### URL rewrite behavior (manual-only)
+
+* [ ] Rewrite eligible attributes:
+
+  * `a[href]` (including full absolute URLs and relative URLs)
+  * `iframe[src]` (including full absolute URLs and relative URLs)
+* [ ] Apply rewrites based on server-provided ruleset:
+
+  * no provider involvement
+  * no automatic generation
+* [ ] Support dynamic content:
+
+  * apply rewrites to newly added nodes via MutationObserver
+* [ ] Ensure blacklist rules can exclude elements from URL rewriting if configured
+
 Deliverables:
 
 * [ ] Snippet v1 with scanning + batching + rendering
 * [ ] Widget v1 with language selection + cookie persistence
 * [ ] Animation v1
+* [ ] URL rewrite patching for anchors and iframes (manual-only)
 
 ---
 
@@ -317,6 +380,18 @@ Deliverables:
   * per domain token
   * per IP / per session
 
+### URL rewrite endpoints (manual-only)
+
+* [ ] Endpoint to fetch URL rewrite ruleset for a domain:
+
+  * includes domain/selector/url match rules
+  * optionally scoped by selected language
+  * returns only manual rules (no auto generation)
+* [ ] Endpoint to test a URL rewrite (UI helper):
+
+  * input: element selector + original URL + language
+  * output: resolved rewritten URL + matched rule info
+
 ### Caching
 
 * [ ] Enable server-side caching:
@@ -324,12 +399,17 @@ Deliverables:
   * Redis cache before DB
   * DB fallback
   * provider call only if not found and allowed by policy
+* [ ] Cache URL rewrite rulesets (optional but recommended):
+
+  * Redis cache of per-domain rulesets
+  * invalidate on rule change
 
 Deliverables:
 
 * [ ] Runtime API v1
 * [ ] Rate limiting + metrics
 * [ ] Cache implementation
+* [ ] URL rewrite API (manual-only)
 
 ---
 
@@ -352,6 +432,25 @@ Deliverables:
   * trigger “base translation run” for selected languages
   * set auto-approve policies for scopes
 
+### URL rewrite management UI (manual-only)
+
+* [ ] Provide UI to manage URL rewrite rules:
+
+  * add/edit/delete rules
+  * allow full absolute URLs and relative URLs
+  * support matching by exact URL or regex
+  * allow per-language overrides
+* [ ] Provide a preview/test view:
+
+  * show current page URL + selected language
+  * list all matching rewrite rules for `a[href]` and `iframe[src]`
+  * allow dry-run testing without publishing changes
+* [ ] Ensure URL rewrites are always manual:
+
+  * no provider suggestions
+  * no auto-generation
+  * no bulk “AI run” for URLs
+
 ### Scoping and filtering
 
 * [ ] Filter by:
@@ -373,6 +472,7 @@ Deliverables:
 * [ ] Admin UI v1 with translation table
 * [ ] Bulk run actions
 * [ ] Rule + blacklist management screens
+* [ ] URL rewrite management UI + test view (manual-only)
 
 ---
 
@@ -395,6 +495,7 @@ Deliverables:
   * who changed manual overrides
   * who triggered provider runs
   * domain verification events
+  * who changed URL rewrite rules (manual-only)
 
 Deliverables:
 
@@ -413,6 +514,7 @@ Deliverables:
   * provider latency
   * provider costs (if available)
   * error rates
+  * URL rewrite rule matches (optional)
 * [ ] Tracing for provider calls
 * [ ] Horizontal scaling plan:
 
@@ -443,6 +545,7 @@ Deliverables:
   * how to verify domain
   * how to configure providers and rules
   * how to run manual review
+  * how to configure manual URL rewrites for links and iframes
 
 Deliverables:
 
@@ -463,6 +566,8 @@ Deliverables:
 * [ ] Provider cost governance per domain (budgets, throttles)
 * [ ] Cookie domain strategy for complex TLDs and public suffix constraints
 * [ ] Accessibility behavior (reduced motion, screen readers)
+* [ ] URL rewrite rule precedence when multiple rules match
+* [ ] Whether URL rewrites should be excluded by blacklist rules (recommended)
 
 ---
 
@@ -474,6 +579,7 @@ Deliverables:
 * [ ] Providers: base (Argos/LibreTranslate) + optional ChatGPT
 * [ ] Admin UI: translations table with manual override (wins), basic filtering
 * [ ] Basic rule engine: blacklist + specialized overrides
+* [ ] Manual-only URL rewrite rules for `a[href]` and `iframe[src]` (full and relative URLs)
 * [ ] DB persistence + Redis caching optional
 
 ---
